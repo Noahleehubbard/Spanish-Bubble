@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Word Bubble Map</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    html, body { height: 100%; margin: 0; background:#0b0f14; color:#e8f0fe; font: 14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Arial; }
+    #ui { position: fixed; top: 12px; left: 12px; z-index: 10; display: flex; gap: 8px; align-items: center; }
+    #search { padding: 8px 10px; border-radius: 8px; border: 1px solid #233041; background: #101722; color: #e8f0fe; width: 260px; }
+    #reset { padding: 8px 10px; border-radius: 8px; border: 1px solid #233041; background: #162233; color:#cfe1ff; cursor:pointer; }
+    #tip { position: fixed; pointer-events:none; background:#111a26; color:#cfe1ff; padding:6px 8px; border:1px solid #233041; border-radius:8px; font-size:12px; opacity:0; transition:opacity .12s; z-index:20; }
+    svg { display:block; width:100vw; height:100vh; }
+    text { fill:#e8f0fe; font-weight:500; paint-order: stroke; stroke: #0b0f14; stroke-width: 3px; }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <input id="search" placeholder="Search word…" />
+    <button id="reset">Reset view</button>
+  </div>
+  <div id="tip"></div>
+  <svg id="svg"></svg>
+
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <script>
+    const svg = d3.select("#svg");
+    const g = svg.append("g");  // zoom container
+    const tooltip = d3.select("#tip");
+
+    // Helper: CSS-valid color or map string labels to a palette
+    const colorScale = d3.scaleOrdinal(d3.schemeTableau10);
+    function resolveColor(c) { return c && c.trim() ? c : null; }
+
+    // Load layout created by layout.js
+    fetch("layout.json").then(r => r.json()).then(layout => {
+      const { width, height, nodes } = layout;
+
+      // Fit-to-window transform
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const scale = Math.min(vw/width, vh/height);
+      const offsetX = (vw - width*scale)/2;
+      const offsetY = (vh - height*scale)/2;
+
+      // Circles
+      const circles = g.selectAll("circle")
+        .data(nodes, d => d.word)
+        .join("circle")
+        .attr("cx", d => d.x)
+        .attr("cy", d => d.y)
+        .attr("r",  d => d.r)
+        .attr("fill", d => resolveColor(d.color) || colorScale(d.color || d.word))
+        .attr("fill-opacity", 0.9)
+        .attr("stroke", "#0b0f14")
+        .attr("stroke-width", 1)
+        .on("mousemove", (ev, d) => {
+          tooltip.style("left", (ev.clientX+12)+"px")
+                 .style("top",  (ev.clientY+12)+"px")
+                 .style("opacity", 1)
+                 .html(`<b>${d.word}</b><br>size: ${d.size}`);
+        })
+        .on("mouseout", () => tooltip.style("opacity", 0));
+
+      // Labels: show for bigger circles; reveal more as you zoom in
+      const label = g.selectAll("text")
+        .data(nodes.filter(d => d.r >= 28)) // initial threshold
+        .join("text")
+        .attr("x", d => d.x)
+        .attr("y", d => d.y + 4)
+        .attr("text-anchor", "middle")
+        .style("font-size", d => Math.max(10, Math.min(22, d.r*0.45)) + "px")
+        .text(d => d.word);
+
+      // Zoom/pan
+      const zoom = d3.zoom()
+        .scaleExtent([0.1, 20])
+        .on("zoom", (ev) => {
+          g.attr("transform", ev.transform);
+          // Show more labels as we zoom in
+          const k = ev.transform.k;
+          label.attr("display", d => (d.r * k > 18 ? null : "none"));
+        });
+
+      svg.call(zoom).call(zoom.transform, d3.zoomIdentity.translate(offsetX, offsetY).scale(scale));
+
+      // Search
+      const input = document.getElementById("search");
+      input.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        const q = input.value.trim().toLowerCase();
+        const d = nodes.find(n => n.word.toLowerCase() === q);
+        if (!d) return;
+        const t = d3.zoomIdentity
+          .translate(window.innerWidth/2 - d.x*2, window.innerHeight/2 - d.y*2)
+          .scale(2);
+        svg.transition().duration(600).call(zoom.transform, t);
+      });
+
+      // Reset view
+      document.getElementById("reset").onclick = () => {
+        svg.transition().duration(500)
+           .call(zoom.transform, d3.zoomIdentity.translate(offsetX, offsetY).scale(scale));
+      };
+
+      // Resize handler
+      window.addEventListener("resize", () => {
+        const vw2 = window.innerWidth, vh2 = window.innerHeight;
+        svg.attr("width", vw2).attr("height", vh2);
+      });
+      svg.attr("width", vw).attr("height", vh);
+    }).catch(err => {
+      document.body.innerHTML = "<pre style='color:#fff'>" + err + "</pre>";
+      console.error(err);
+    });
+  </script>
+</body>
+</html>
